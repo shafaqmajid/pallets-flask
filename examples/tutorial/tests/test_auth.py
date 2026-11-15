@@ -10,7 +10,7 @@ def test_register(client, app):
     assert client.get("/auth/register").status_code == 200
 
     # test that successful registration redirects to the login page
-    response = client.post("/auth/register", data={"username": "a", "password": "a"})
+    response = client.post("/auth/register", data={"username": "a", "password": "a1234567"})
     assert response.headers["Location"] == "/auth/login"
 
     # test that the user was inserted into the database
@@ -26,7 +26,7 @@ def test_register(client, app):
     (
         ("", "", b"Username is required."),
         ("a", "", b"Password is required."),
-        ("test", "test", b"already registered"),
+        ("test", "test1234", b"already registered"),
     ),
 )
 def test_register_validate_input(client, username, password, message):
@@ -34,6 +34,35 @@ def test_register_validate_input(client, username, password, message):
         "/auth/register", data={"username": username, "password": password}
     )
     assert message in response.data
+
+@pytest.mark.parametrize(
+    ("password", "should_register"),
+    (
+        ("1234567", False),   # 7 caràcters: registre rebutjat
+        ("12345678", True),   # 8 caràcters: registre acceptat
+        ("123456789", True),  # 9 caràcters: registre acceptat
+    ),
+)
+def test_register_password_length(client, app, password, should_register):
+    # Enviem les dades del registre
+    response = client.post(
+        "/auth/register",
+        data={"username": "usuari_test", "password": password},
+    )
+
+    # Comprovem el resultat del registre
+    if should_register:
+        assert response.headers["Location"] == "/auth/login"
+    else:
+        assert b"Password must be at least 8 characters." in response.data
+
+    # Comprovem si l'usuari s'ha guardat a la base de dades
+    with app.app_context():
+        user = get_db().execute(
+            "SELECT * FROM user WHERE username = ?", ("usuari_test",)
+        ).fetchone()
+
+        assert (user is not None) == should_register
 
 
 def test_login(client, auth):
