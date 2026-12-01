@@ -15,14 +15,24 @@ bp = Blueprint("blog", __name__)
 
 @bp.route("/")
 def index():
-    """Show all the posts, most recent first."""
+    """Show posts that match the search, most recent first."""
     db = get_db()
-    posts = db.execute(
+    search = request.args.get("q", "")
+    query = (
         "SELECT p.id, title, body, created, author_id, username"
         " FROM post p JOIN user u ON p.author_id = u.id"
-        " ORDER BY created DESC"
-    ).fetchall()
-    return render_template("blog/index.html", posts=posts)
+    )
+
+    if search:
+        query += " WHERE title LIKE ? OR body LIKE ?"
+        search_term = f"%{search}%"
+        posts = db.execute(
+            query + " ORDER BY created DESC", (search_term, search_term)
+        ).fetchall()
+    else:
+        posts = db.execute(query + " ORDER BY created DESC").fetchall()
+
+    return render_template("blog/index.html", posts=posts, search=search)
 
 
 def get_post(id, check_author=True):

@@ -69,22 +69,32 @@ factory, similar to the ``hello`` view. Then the ``index`` and
 Index
 -----
 
-The index will show all of the posts, most recent first. A ``JOIN`` is
-used so that the author information from the ``user`` table is
-available in the result.
+The index will show all of the posts, most recent first, or filter posts
+by a search term in the title or body. A ``JOIN`` is used so that the
+author information from the ``user`` table is available in the result.
 
 .. code-block:: python
     :caption: ``flaskr/blog.py``
 
     @bp.route('/')
     def index():
+        search = request.args.get('q', '')
         db = get_db()
-        posts = db.execute(
+        query = (
             'SELECT p.id, title, body, created, author_id, username'
             ' FROM post p JOIN user u ON p.author_id = u.id'
-            ' ORDER BY created DESC'
-        ).fetchall()
-        return render_template('blog/index.html', posts=posts)
+        )
+
+        if search:
+            query += ' WHERE title LIKE ? OR body LIKE ?'
+            search_term = f'%{search}%'
+            posts = db.execute(
+                query + ' ORDER BY created DESC', (search_term, search_term)
+            ).fetchall()
+        else:
+            posts = db.execute(query + ' ORDER BY created DESC').fetchall()
+
+        return render_template('blog/index.html', posts=posts, search=search)
 
 .. code-block:: html+jinja
     :caption: ``flaskr/templates/blog/index.html``
@@ -96,9 +106,17 @@ available in the result.
       {% if g.user %}
         <a class="action" href="{{ url_for('blog.create') }}">New</a>
       {% endif %}
+      <form method="get" action="{{ url_for('blog.index') }}">
+        <label for="search">Search posts</label>
+        <input type="search" name="q" id="search" value="{{ search }}">
+        <input type="submit" value="Search">
+      </form>
     {% endblock %}
 
     {% block content %}
+      {% if search and not posts %}
+        <p>No posts found.</p>
+      {% endif %}
       {% for post in posts %}
         <article class="post">
           <header>
@@ -118,12 +136,14 @@ available in the result.
       {% endfor %}
     {% endblock %}
 
-When a user is logged in, the ``header`` block adds a link to the
-``create`` view. When the user is the author of a post, they'll see an
-"Edit" link to the ``update`` view for that post. ``loop.last`` is a
-special variable available inside `Jinja for loops`_. It's used to
-display a line after each post except the last one, to visually separate
-them.
+The search form submits a ``q`` query parameter. The index searches the
+title and body using parameterized SQL, while an empty query shows all
+posts. When no posts match a search, a message is displayed. When a user
+is logged in, the ``header`` block adds a link to the ``create`` view.
+When the user is the author of a post, they'll see an "Edit" link to the
+``update`` view for that post. ``loop.last`` is a special variable
+available inside `Jinja for loops`_. It's used to display a line after
+each post except the last one, to visually separate them.
 
 .. _Jinja for loops: https://jinja.palletsprojects.com/templates/#for
 
