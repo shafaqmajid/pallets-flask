@@ -388,6 +388,43 @@ register. When logged in, there's a link to log out.
         assert b'test\nbody' in response.data
         assert b'href="/1/update"' in response.data
 
+    @pytest.mark.parametrize('query', ('title', 'body'))
+    def test_search_matches_title_or_body(client, query):
+        response = client.get('/', query_string={'q': query})
+        assert b'test title' in response.data
+
+
+    def test_search_empty_shows_all_posts(client):
+        response = client.get('/', query_string={'q': ''})
+        assert b'test title' in response.data
+        assert b'No posts found.' not in response.data
+
+
+    def test_search_no_matches(client):
+        response = client.get('/', query_string={'q': 'missing'})
+        assert b'No posts found.' in response.data
+        assert b'test title' not in response.data
+
+
+    def test_search_orders_results_newest_first(app, client):
+        with app.app_context():
+            db = get_db()
+            db.executemany(
+                'INSERT INTO post (title, body, author_id, created) VALUES (?, ?, ?, ?)',
+                (
+                    ('recent needle', '', 1, '2020-01-01 00:00:00'),
+                    ('older', 'needle in body', 1, '2019-01-01 00:00:00'),
+                    ('unmatched', '', 1, '2021-01-01 00:00:00'),
+                ),
+            )
+            db.commit()
+
+        response = client.get('/', query_string={'q': 'needle'})
+        recent_index = response.data.index(b'recent needle')
+        older_index = response.data.index(b'needle in body')
+        assert recent_index < older_index
+        assert b'unmatched' not in response.data
+
 A user must be logged in to access the ``create``, ``update``, and
 ``delete`` views. The logged in user must be the author of the post to
 access ``update`` and ``delete``, otherwise a ``403 Forbidden`` status
